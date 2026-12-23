@@ -1,15 +1,14 @@
 # cloudflare-llm-gateway
 
-A serverless, **OpenAI-compatible LLM API gateway** for **Cloudflare Workers** — a
-[new-api](https://github.com/QuantumNous/new-api) / [one-api](https://github.com/songquanpeng/one-api)
-style gateway that runs entirely on the **free tier** (Workers + D1, no server, no Redis).
+Run an OpenAI-compatible API on Cloudflare Workers and D1. Manage providers and consumer access in the built-in console.
 
 ![cloudflare-llm-gateway — pool many AI keys behind one OpenAI-compatible API on Cloudflare](assets/hero.png)
 
-Pool many upstream AI API keys behind one stable OpenAI-compatible endpoint.
-Dead keys auto-disable, rate-limited keys cool down with progressive backoff and
-auto-revive, requests fall back across providers so callers never see a 503, and
-you get a built-in admin/consumer console — all on the free tier.
+<p align="center">
+  <a href="#setup">Setup</a> · <a href="#api">API</a> · <a href="#architecture">Architecture</a> · <a href="#notes">Notes</a>
+</p>
+
+**Choose a route.** Use `auto` to let the gateway pick a model, or `provider:model` to select one explicitly. If a request must stay with that provider, also set `"fallback": false`. Availability depends on provider health and remaining quota.
 
 ## Features
 
@@ -18,7 +17,7 @@ you get a built-in admin/consumer console — all on the free tier.
 - **Thinking on every protocol and provider** — `reasoning_effort` (OpenAI), `reasoning.effort` (Responses), `thinking` / `output_config.effort` (Anthropic) and `thinkingConfig` (Gemini) are folded into one effort level, rewritten per upstream (DeepSeek `reasoning_effort`, GLM `thinking.type`, OpenRouter `reasoning`, Gemini `thinkingConfig`, Qwen `enable_thinking`; dropped for providers that reject it), and the reasoning comes back in each protocol's own shape: `reasoning_content`, Anthropic `thinking` blocks, Responses `reasoning` items, Gemini `thought` parts. `/v1/models` flags thinking-capable models with `reasoning` + `supported_reasoning_levels`.
 - **Four client protocols on one pool** — OpenAI Chat (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`), Anthropic Messages (`/v1/messages`) and Gemini (`/v1beta/models/{model}:generateContent` / `:streamGenerateContent`). Each is translated onto the same pool, so any pooled model works from any client; `/v1/models` is readable by both OpenAI and Anthropic SDKs and `/v1beta/models` lists the same models in Gemini format.
 - **Self-healing key pool** — round-robin across active keys; `401/403`/arrears → auto-disable, `429`/quota → cooldown with **progressive backoff**, success → revive. Liveness probes use a real 1-token call (not a `/models` endpoint that lies about suspended/throttled accounts).
-- **Auto-fallback** — if the chosen provider is down/throttled, the request is transparently served by another provider with live keys (response carries `X-KeyPool-Provider/Model/Fallback`); opt out per request with `{"fallback": false}`. Callers never get a 503.
+- **Auto-fallback** — if the chosen provider is down/throttled, the gateway can retry with another provider with live keys (response carries `X-KeyPool-Provider/Model/Fallback`); opt out per request with `{"fallback": false}`. If no eligible provider remains, the request can still fail.
 - **Model-level availability** — models that a key can't actually serve (paid-only, not-found) are probed and hidden from `GET /v1/models`, so users only pick models that work.
 - **Per-key console** — every key (masked) with status, stats, last error, and a live "检测全部" batch check (OpenRouter/DeepSeek show real balance); enable/disable/delete; disabled keys hidden by default.
 - **Roles + SSO** — optional OIDC SSO (Authorization Code + PKCE) with an admin-approval gate, or simple bearer-token auth. Admins manage the pool and aren't metered; consumers self-serve their own tokens.
